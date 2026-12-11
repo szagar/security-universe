@@ -56,6 +56,11 @@ def future_active_security_id(root: str) -> str:
     return f"future:{root}:active"
 
 
+def future_continuous_security_id(root: str) -> str:
+    """Id for a continuous (back-adjusted) series, ``@ES`` or a bare root: ``future:ES``."""
+    return f"future:{root}"
+
+
 class FutureSecurityIdResolver:
     """Assign a canonical id to futures.
 
@@ -117,4 +122,4 @@ class FutureSecurityIdResolver:
             return future_active_security_id(root), root, f"/{root}"
 
         # Continuous contract (or bare root) — back-adjusted series, prefixed with "@".
-        return f"future:{root}", root, f"@{root}"
+        return future_continuous_security_id(root), root, f"@{root}"

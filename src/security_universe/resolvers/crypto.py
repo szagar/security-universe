@@ -39,8 +39,9 @@ def parse_crypto_symbol(symbol: str) -> ParsedCryptoSymbol | None:
     return None
 
 
-def crypto_security_id(base: str, quote: str) -> str:
-    return f"crypto:{base}-{quote}"
+def crypto_security_id(base: str, quote: str | None) -> str:
+    """``crypto:BTC-USD``; ``crypto:BTC`` when no quote currency is known."""
+    return f"crypto:{base}-{quote}" if quote else f"crypto:{base}"
 
 
 class CryptoSecurityIdResolver:
@@ -63,7 +64,7 @@ class CryptoSecurityIdResolver:
             quote: str | None = parsed.quote
         else:
             base = security.symbol.replace(" ", "").upper()
-            security_id = f"crypto:{base}"
+            security_id = crypto_security_id(base, None)
             quote = None
 
         return security.model_copy(

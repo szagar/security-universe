@@ -1,9 +1,11 @@
-"""OCC listed option symbol resolver."""
+"""OCC listed option symbol resolver.
+
+The OCC grammar (parse and render) lives in :mod:`security_universe.occ`; this module
+maps a parsed symbol plus the per-root rule tables onto a ``Security``.
+"""
 
 from __future__ import annotations
 
-import re
-from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -16,6 +18,7 @@ from security_universe.models import (
     SecurityType,
     SettlementType,
 )
+from security_universe.occ import OCC_RE, parse_occ_symbol
 from security_universe.resolvers._rules import (
     decimal_or_none,
     enum_or_none,
@@ -24,49 +27,11 @@ from security_universe.resolvers._rules import (
     read_yaml_mapping,
 )
 
-OCC_RE = re.compile(
-    r"^(?P<option_root>[A-Z][A-Z0-9]{0,5})"
-    r"(?P<yy>\d{2})"
-    r"(?P<mm>\d{2})"
-    r"(?P<dd>\d{2})"
-    r"(?P<cp>[CP])"
-    r"(?P<strike>\d{8})$"
-)
-
+INDEX_OPTION_RULE_FILE = "index_option_rules.yaml"
 DEFAULT_RULE_FILES = (
-    "index_option_rules.yaml",
+    INDEX_OPTION_RULE_FILE,
     "adjusted_option_rules.yaml",
 )
-
-
-@dataclass(frozen=True)
-class ParsedOCCSymbol:
-    option_root: str
-    expiry: date
-    option_type: OptionType
-    strike: Decimal
-
-
-def parse_occ_symbol(symbol: str) -> ParsedOCCSymbol:
-    match = OCC_RE.match(symbol.replace(" ", "").upper())
-    if not match:
-        raise ValueError(f"Invalid OCC option symbol: {symbol}")
-
-    parts = match.groupdict()
-    expiry = date(
-        2000 + int(parts["yy"]),
-        int(parts["mm"]),
-        int(parts["dd"]),
-    )
-    option_type = OptionType.CALL if parts["cp"] == "C" else OptionType.PUT
-    strike = Decimal(parts["strike"]) / Decimal("1000")
-
-    return ParsedOCCSymbol(
-        option_root=parts["option_root"],
-        expiry=expiry,
-        option_type=option_type,
-        strike=strike,
-    )
 
 
 def format_strike(strike: Decimal) -> str:

@@ -14,21 +14,19 @@ stored identity without a symbol-registry lookup.
 
 from __future__ import annotations
 
-from security_universe.models import OptionType, Security, SecurityType
+from security_universe.models import Security, SecurityType
+from security_universe.occ import build_occ_symbol
 
 
 def occ_symbol(security: Security) -> str:
     """Build the spaced OCC option symbol (e.g. ``SPY   260117C00505000``) from a
-    resolved option ``Security``. Root left-justified to 6, ``YYMMDD``, ``C``/``P``,
-    8-digit strike (strike*1000)."""
+    resolved option ``Security``, through :func:`security_universe.occ.build_occ_symbol`."""
     root = security.option_root or security.root_symbol or security.underlying
     if not (root and security.expiry and security.strike is not None and security.option_type):
         raise ValueError(
             f"option to_tt requires option_root/expiry/strike/option_type: {security!r}"
         )
-    cp = "C" if security.option_type == OptionType.CALL else "P"
-    strike8 = f"{int((security.strike * 1000).to_integral_value()):08d}"
-    return f"{root:<6}{security.expiry:%y%m%d}{cp}{strike8}"
+    return build_occ_symbol(root, security.expiry, security.option_type, security.strike)
 
 
 def to_tt(security: Security) -> str:
