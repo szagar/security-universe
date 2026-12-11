@@ -7,9 +7,9 @@ Three classes of ticker-shaped strings meet at a trading platform's boundaries:
    shares the letters: ``/ES`` (vs Eversource Energy ``ES``), ``/CL`` (vs Colgate-Palmolive
    ``CL``), ``/VX`` (vs V2X ``VX``). Bare, they silently key into the equity's slot —
    :data:`FUTURES_PRODUCTS` and :func:`validate_product_symbol` catch that.
-3. **Indexes** — bare letters matching a published index: ``SPX``, ``VIX``, ``NDX``. A bare
-   ticker is an index exactly when it is in :data:`KNOWN_INDEXES`; detection
-   (``security_universe.detection``) consults nothing else, so a missing index resolves to
+3. **Indexes** — a ``$``-prefixed spelling (``$SPX.X``) or a bare ticker in
+   :data:`KNOWN_INDEXES` (``SPX``, ``VIX``): :func:`is_index_symbol`, the one rule detection
+   (``security_universe.detection``) consults, so a missing index resolves to
    ``equity:{TICKER}``.
 
 Pure and offline; the index option roots come from the packaged
@@ -18,7 +18,6 @@ Pure and offline; the index option roots come from the packaged
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
@@ -28,8 +27,9 @@ from security_universe.models import ExpirationSession, SettlementType
 from security_universe.resolvers._rules import read_package_yaml
 from security_universe.resolvers.occ import INDEX_OPTION_RULE_FILE
 
-# The legacy dxFeed-style index spelling: ``$SPX.X`` / ``$SPX``. Group 1 is the ticker.
-INDEX_PATTERN = re.compile(r"^\$([A-Z]+)(\.X)?$")
+# The ``$`` prefix: tastytrade's spelling of an index (``$SPX.X``, ``$VIX``). Any symbol
+# carrying it is an index; see :func:`is_index_symbol`.
+INDEX_PREFIX = "$"
 
 # Common CME / CBOE / NYMEX futures products, several of which share their letters with an
 # equity ticker. Bare names; the ``/`` form is what a boundary should receive.
@@ -75,18 +75,23 @@ FUTURES_PRODUCTS: frozenset[str] = frozenset(
     }
 )
 
-# Published indexes: the one list that makes a bare ticker an index. Exchanges avoid listing
-# equity tickers that overlap a major index, so these are unambiguous — with two measured
-# exceptions kept OUT on purpose: ``TRIN`` and ``DVOL``. A 2026-08-01 DXLink probe showed both
-# delivering a two-sided book and real traded volume (TRIN: 918,918 day volume), which no
-# index has: bare ``TRIN`` is the BDC trading under that ticker, not the NYSE Arms index.
-# Listing them would relabel an unrelated security's price as an index level.
+# The bare tickers that are indexes. Rule: a ticker is here only where zts-massive's DXLink
+# path resolved it as an index (its ``INDEX_STREAMER_MAP`` gate, `5ff9270a`) on a
+# measurement: DXLink (tastytrade's quote feed) streams these under the bare ticker (``SPX``,
+# not ``$SPX.X``; measured 2026-04-24, the vol complex 2026-08-01). A bare ticker outside the
+# set resolves to ``equity:{TICKER}``.
 #
-# DXLink (tastytrade's quote feed) streams an index under its bare ticker (``SPX``, not
-# ``$SPX.X``; measured 2026-04-24) for SPX, VIX, NDX, RUT, DJX, OEX, XSP, VIX1D, VIX9D, VIX3M,
-# VVIX, SKEW and VXD (the vol complex measured 2026-08-01). TICK, PCC and S5TH are
-# TradingView-webhook symbols DXLink cannot stream (dxFeed Market Indicators is
-# entitlement-gated).
+# Kept OUT on purpose, because a listed security trades under the bare ticker and listing it
+# here would read that security's price as an index level:
+#   * ``TRIN``, ``DVOL`` — a 2026-08-01 DXLink probe showed a two-sided book and real traded
+#     volume (TRIN: 918,918 day volume), which no index has; bare ``TRIN`` is the BDC
+#     trading under that ticker, not the NYSE Arms index.
+#   * ``MOVE`` — a listed stock (Corvex); the ICE BofA MOVE index is not this ticker.
+#
+# Not here until a probe shows the feed serving an index under the bare ticker (zts-massive's
+# ``products.KNOWN_INDEXES`` listed them; its DXLink path classified them as equities):
+# ``NQX``, ``MID``, ``VXN``, ``SOX``, and the TradingView-webhook symbols ``TICK``, ``PCC``,
+# ``S5TH`` (DXLink cannot stream them; dxFeed Market Indicators is entitlement-gated).
 KNOWN_INDEXES: frozenset[str] = frozenset(
     {
         # Broad-market
@@ -94,28 +99,25 @@ KNOWN_INDEXES: frozenset[str] = frozenset(
         "XSP",  # Mini-SPX (1/10th the size, cash-settled)
         "OEX",  # S&P 100
         "NDX",  # Nasdaq-100
-        "NQX",  # Reduced-value Nasdaq-100
         "RUT",  # Russell 2000
-        "MID",  # S&P 400 Midcap
         "DJX",  # Dow Jones (1/100th the index)
         # Volatility
-        "VIX",  # CBOE Volatility Index
+        "VIX",  # Cboe Volatility Index
         "VVIX",  # Vol of VIX
         "VIX1D",  # 1-day VIX (0DTE horizon)
         "VIX9D",  # 9-day VIX
         "VIX3M",  # 3-month VIX
         "VXD",  # DJIA vol
-        "VXN",  # Nasdaq-100 vol
-        "MOVE",  # MOVE bond-vol index
         "SKEW",  # Cboe SKEW index
-        # Sector
-        "SOX",  # PHLX Semiconductor Sector
-        # Market internals / sentiment (TradingView webhook symbols)
-        "TICK",  # NYSE cumulative tick (USI:TICK)
-        "PCC",  # CBOE total put/call ratio (USI:PCC)
-        "S5TH",  # % of S&P 500 above 200-DMA (INDEX:S5TH)
     }
 )
+
+
+def is_index_symbol(symbol: str) -> bool:
+    """``True`` for an index spelling: ``$``-prefixed (``$SPX.X``) or a :data:`KNOWN_INDEXES`
+    ticker (``SPX``). The one index-spelling rule; detection and :func:`is_index_option`
+    use it."""
+    return symbol.startswith(INDEX_PREFIX) or symbol in KNOWN_INDEXES
 
 
 @dataclass(frozen=True)
@@ -166,26 +168,14 @@ def get_expiration_session(root_symbol: str) -> ExpirationSession:
     return entry.expiration_session if entry else ExpirationSession.PM
 
 
-def _bare_index_ticker(symbol: str) -> str:
-    """``$SPX.X`` / ``$SPX`` / ``SPX.X`` → ``SPX``."""
-    clean = symbol.lstrip("$")
-    return clean[:-2] if clean.endswith(".X") else clean
-
-
 def is_index_option(
     underlying_symbol: str | None = None, root_symbol: str | None = None
 ) -> bool:
-    """``True`` if an option is on an index, by its root (checked first) or its underlying.
-
-    The underlying may be bare (``SPX``) or in the legacy ``$SPX.X`` form.
-    """
+    """``True`` if an option is on an index, by its root (checked first) or its underlying
+    (an index spelling, :func:`is_index_symbol`)."""
     if root_symbol and is_index_option_root(root_symbol):
         return True
-    if not underlying_symbol:
-        return False
-    if underlying_symbol.startswith("$"):
-        return True
-    return _bare_index_ticker(underlying_symbol) in KNOWN_INDEXES
+    return underlying_symbol is not None and is_index_symbol(underlying_symbol)
 
 
 def is_known_futures_product(symbol: str) -> bool:

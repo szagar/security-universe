@@ -8,7 +8,7 @@ import pytest
 from security_universe import ExpirationSession, SettlementType
 from security_universe.symbol_classes import (
     FUTURES_PRODUCTS,
-    INDEX_PATTERN,
+    is_index_symbol,
     KNOWN_INDEXES,
     get_expiration_session,
     get_index_underlying,
@@ -86,17 +86,21 @@ class TestSets:
             "VVIX",
             "SKEW",
             "VXD",
-            "TICK",
-            "PCC",
-            "S5TH",
+            "OEX",
         ],
     )
     def test_indexes_present(self, idx: str) -> None:
         assert is_known_index(idx)
 
-    @pytest.mark.parametrize("ticker", ["TRIN", "DVOL", "SPY", "ES", "/ES"])
+    @pytest.mark.parametrize(
+        "ticker",
+        # MOVE is a listed stock; TRIN/DVOL serve an equity on DXLink; the rest are unprobed.
+        ["TRIN", "DVOL", "MOVE", "NQX", "MID", "VXN", "SOX", "TICK", "PCC", "S5TH"]
+        + ["SPY", "ES", "/ES"],
+    )
     def test_not_indexes(self, ticker: str) -> None:
         assert not is_known_index(ticker)
+        assert not is_index_symbol(ticker)
 
     def test_is_known_futures_product(self) -> None:
         assert is_known_futures_product("ES")
@@ -105,11 +109,14 @@ class TestSets:
         assert not is_known_futures_product("SPY")
         assert not is_known_futures_product("SPX")
 
-    def test_index_pattern(self) -> None:
-        match = INDEX_PATTERN.match("$SPX.X")
-        assert match is not None and match.group(1) == "SPX"
-        assert INDEX_PATTERN.match("$VIX") is not None
-        assert INDEX_PATTERN.match("SPX") is None
+    def test_index_symbol_spellings(self) -> None:
+        assert is_index_symbol("$SPX.X")
+        assert is_index_symbol("$VIX")
+        assert is_index_symbol("SPX")
+        assert not is_index_symbol(
+            "SPX.X"
+        )  # the bare ".X" form is not a tastytrade spelling
+        assert not is_index_symbol("AAPL")
 
 
 class TestIndexOptionRoots:
@@ -174,7 +181,7 @@ class TestIsIndexOption:
     def test_by_underlying(self) -> None:
         assert is_index_option(underlying_symbol="SPX") is True
         assert is_index_option(underlying_symbol="$SPX.X") is True
-        assert is_index_option(underlying_symbol="VIX.X") is True
+        assert is_index_option(underlying_symbol="$VIX") is True
         assert is_index_option(underlying_symbol="AAPL") is False
 
     def test_root_takes_precedence(self) -> None:

@@ -38,7 +38,7 @@ F = SecurityIdFamily
                 "SPXW",
                 expiry=date(2026, 11, 20),
                 option_type=OptionType.CALL,
-                strike_milli=6_800_000,
+                strike=Decimal("6800"),
             ),
         ),
         (
@@ -48,7 +48,7 @@ F = SecurityIdFamily
                 "XSP",
                 expiry=date(2026, 7, 6),
                 option_type=OptionType.PUT,
-                strike_milli=732_500,
+                strike=Decimal("732.5"),
             ),
         ),
         (
@@ -59,7 +59,20 @@ F = SecurityIdFamily
                 series="U6",
                 expiry=date(2026, 7, 1),
                 option_type=OptionType.CALL,
-                strike_milli=6_325_000,
+                strike=Decimal("6325"),
+            ),
+        ),
+        (
+            # A real ledger row (zts-massive ledger.orders, read 2026-12-11): /6J strikes are
+            # finer than a thousandth.
+            "future_option:6J:U5:2025-09-05:put:0.006775",
+            ParsedSecurityId(
+                F.FUTURE_OPTION,
+                "6J",
+                series="U5",
+                expiry=date(2025, 9, 5),
+                option_type=OptionType.PUT,
+                strike=Decimal("0.006775"),
             ),
         ),
         ("crypto:BTC-USD", ParsedSecurityId(F.CRYPTO, "BTC-USD")),
@@ -79,6 +92,14 @@ def test_strike_is_exact_decimal() -> None:
     assert parsed.strike_milli == 125
     assert parsed.strike == Decimal("0.125")
     assert parse_security_id("equity:AAPL").strike is None
+    assert parse_security_id("equity:AAPL").strike_milli is None
+
+
+def test_strike_milli_refuses_a_futures_option_strike_finer_than_a_thousandth() -> None:
+    parsed = parse_security_id("future_option:6J:U5:2025-09-05:put:0.006775")
+    assert parsed.strike == Decimal("0.006775")
+    with pytest.raises(ValueError):
+        parsed.strike_milli
 
 
 def test_is_option() -> None:
@@ -98,6 +119,9 @@ def test_is_option() -> None:
         ("SPY   260117C00072500", SecurityType.OPTION),
         ("./ESU6 E1CN6 260701C6325", SecurityType.FUTURE_OPTION),
         ("./MESU5EXQ5  250829P6430", SecurityType.FUTURE_OPTION),
+        # Futures-option strikes finer than a thousandth.
+        ("./6JZ5 JPUZ5 251205C0.00665", SecurityType.FUTURE_OPTION),
+        ("./6EZ5 EUUZ5 251205C1.1725", SecurityType.FUTURE_OPTION),
         ("BTC/USD", SecurityType.CRYPTO),
         ("BTC", SecurityType.CRYPTO),
     ],
@@ -138,7 +162,13 @@ def test_every_resolver_output_parses_and_re_renders(
         "option:SPXW:2026-11-20:call:06800",  # not canonical
         "option:SPXW:2026-11-20:call:-5",
         "option:SPXW:2026-11-20:call:1e3",
-        "option:SPXW:2026-11-20:call:0.0001",  # finer than a thousandth
+        "option:SPXW:2026-11-20:call:0.0001",  # an option's strike is whole thousandths
+        "future:ABCDE:M6",  # a futures root is 1-4 characters, as in FUTURE_RE
+        "future:ABCDE:active",
+        "future_option:ABCDE:M6:2026-07-01:call:6325",
+        # A series code where the dated contract belongs (zts-massive test data); production
+        # holds only the <month><year> form (read 2026-12-11).
+        "future_option:ES:E3DJ:2026-04-16:put:7040",
         "option:TOOLONGROOT:2026-11-20:call:6800",
         "future_option:ES:active:2026-07-01:call:6325",  # a future option's series is dated
         "future_option:ES:2026-07-01:call:6325",
@@ -160,6 +190,6 @@ def test_render_refuses_an_option_without_its_contract_parts() -> None:
                 "ES",
                 expiry=date(2026, 7, 1),
                 option_type=OptionType.CALL,
-                strike_milli=6_325_000,
+                strike=Decimal("6325"),
             )
         )

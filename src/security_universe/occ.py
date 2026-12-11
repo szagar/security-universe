@@ -25,10 +25,14 @@ from decimal import Decimal
 
 from security_universe.models import OptionType
 
-# Root (1-6, leading letter), YYMMDD, C/P, 8-digit strike_milli. Matched against the
-# symbol with spaces removed, so the padded (21-char) and unpadded forms both parse.
+# The OCC option root: 1-6 characters, a leading letter (``SPXW``, adjusted ``AAPL1``).
+# Unanchored; ``OPTION_ROOT_RE.fullmatch(root)`` tests a whole root.
+OPTION_ROOT_RE = re.compile(r"[A-Z][A-Z0-9]{0,5}")
+
+# Root, YYMMDD, C/P, 8-digit strike_milli. Matched against the symbol with spaces
+# removed, so the padded (21-char) and unpadded forms both parse.
 OCC_RE = re.compile(
-    r"^(?P<option_root>[A-Z][A-Z0-9]{0,5})"
+    f"^(?P<option_root>{OPTION_ROOT_RE.pattern})"
     r"(?P<yy>\d{2})"
     r"(?P<mm>\d{2})"
     r"(?P<dd>\d{2})"
@@ -36,7 +40,6 @@ OCC_RE = re.compile(
     r"(?P<strike>\d{8})$"
 )
 
-_ROOT_RE = re.compile(r"^[A-Z][A-Z0-9]{0,5}$")
 _MAX_STRIKE_MILLI = 99_999_999
 
 _OPTION_TYPE_ALIASES: dict[str, OptionType] = {
@@ -125,7 +128,7 @@ def build_occ_symbol(
     a strike that does not fit 8 digits of thousandths.
     """
     root = option_root.strip().upper()
-    if not _ROOT_RE.match(root):
+    if not OPTION_ROOT_RE.fullmatch(root):
         raise ValueError(f"Invalid OCC option root: {option_root!r}")
     cp = "C" if option_type_of(option_type) is OptionType.CALL else "P"
     strike_milli = strike_to_milli(strike)

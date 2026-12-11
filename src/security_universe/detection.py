@@ -11,12 +11,13 @@ from __future__ import annotations
 import re
 from enum import StrEnum
 
-from security_universe.resolvers.future import FUTURE_RE
-from security_universe.symbol_classes import KNOWN_INDEXES
+from security_universe.occ import OCC_RE
+from security_universe.resolvers.future import FUTURE_RE, FUTURE_ROOT_RE
+from security_universe.symbol_classes import is_index_symbol
 
-# A bare futures product: "/" + 1-4 characters (``/ES``, ``/6E``, ``/RTY``). A dated
+# A bare futures product: "/" + a futures root (``/ES``, ``/6E``, ``/RTY``). A dated
 # contract (``/ESM6``) also has this shape; :func:`is_futures_root` excludes it.
-FUTURES_ROOT_PATTERN = re.compile(r"^/([A-Z0-9]{1,4})$")
+FUTURES_ROOT_PATTERN = re.compile(f"^/({FUTURE_ROOT_RE.pattern})$")
 
 
 class InstrumentType(StrEnum):
@@ -32,20 +33,19 @@ class InstrumentType(StrEnum):
 
 
 def looks_like_occ_option(symbol: str) -> bool:
-    """A cheap shape test for an OCC option symbol: 15+ characters, ending in a digit, with a
-    ``C`` or ``P`` in it. :func:`security_universe.occ.parse_occ_symbol` is the full parse."""
-    return (
-        len(symbol) >= 15 and symbol[-1].isdigit() and ("P" in symbol or "C" in symbol)
-    )
+    """``True`` when the symbol has the OCC shape (padded or not, any case) — the same
+    pattern :func:`security_universe.occ.parse_occ_symbol` parses."""
+    return OCC_RE.match(symbol.replace(" ", "").upper()) is not None
 
 
 def detect_instrument_type(symbol: str, hint: str | None = None) -> InstrumentType:
     """Detect a tastytrade symbol's instrument type.
 
     A valid ``hint`` (an ``instrument-type`` string such as ``"Equity Option"``) wins; an
-    unknown one is ignored. Otherwise, in order: ``./`` future option, ``/`` future, ``$``
-    index, ``/USD`` crypto, the OCC shape an equity option, a :data:`KNOWN_INDEXES` ticker an
-    index, and anything else an equity.
+    unknown one is ignored. Otherwise, in order: ``./`` future option, ``/`` future, an index
+    spelling (``$``-prefixed or a :data:`~security_universe.symbol_classes.KNOWN_INDEXES`
+    ticker, :func:`~security_universe.symbol_classes.is_index_symbol`), ``/USD`` crypto, the
+    OCC shape an equity option, and anything else an equity.
     """
     symbol = symbol.strip()
 
@@ -59,14 +59,12 @@ def detect_instrument_type(symbol: str, hint: str | None = None) -> InstrumentTy
         return InstrumentType.FUTURE_OPTION
     if symbol.startswith("/"):
         return InstrumentType.FUTURE
-    if symbol.startswith("$"):
+    if is_index_symbol(symbol):
         return InstrumentType.INDEX
     if "/USD" in symbol:
         return InstrumentType.CRYPTOCURRENCY
     if looks_like_occ_option(symbol):
         return InstrumentType.EQUITY_OPTION
-    if symbol in KNOWN_INDEXES:
-        return InstrumentType.INDEX
     return InstrumentType.EQUITY
 
 

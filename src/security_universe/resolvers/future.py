@@ -14,10 +14,19 @@ MONTH_CODES: dict[str, int] = {
     "N": 7, "Q": 8, "U": 9, "V": 10, "X": 11, "Z": 12,
 }
 
-# An optional leading "/", a 1-4 char root, a single month code, then a 1-2 digit year.
-FUTURE_RE = re.compile(
-    r"^/?(?P<root>[A-Z0-9]{1,4})(?P<month>[FGHJKMNQUVXZ])(?P<year>\d{1,2})$"
+# The futures grammar's fragments, built once: every futures pattern in the package
+# (``FUTURE_RE``, the future-option head, detection's root pattern, the security_id
+# grammar) is derived from these. Unanchored; use ``fullmatch`` to test a whole string.
+FUTURE_ROOT_RE = re.compile(r"[A-Z0-9]{1,4}")
+FUTURE_MONTH_RE = re.compile(f"[{''.join(MONTH_CODES)}]")
+FUTURE_YEAR_RE = re.compile(r"\d{1,2}")
+# A dated contract's series: month code + 1-2 digit year (``M6``, ``Z25``).
+FUTURE_SERIES_RE = re.compile(
+    f"(?P<month>{FUTURE_MONTH_RE.pattern})(?P<year>{FUTURE_YEAR_RE.pattern})"
 )
+
+# An optional leading "/", a 1-4 char root, a single month code, then a 1-2 digit year.
+FUTURE_RE = re.compile(f"^/?(?P<root>{FUTURE_ROOT_RE.pattern}){FUTURE_SERIES_RE.pattern}$")
 
 
 @dataclass(frozen=True)
@@ -76,7 +85,9 @@ class FutureSecurityIdResolver:
       ``future:ES:active`` (display ``/ES``). Injecting a lookup is the only way the result depends
       on the network/clock; the default resolver stays pure and offline.
 
-    A bare root with no prefix (``ES``) is treated as continuous.
+    A bare root with no prefix (``ES``) is treated as continuous. A root outside the futures
+    grammar (more than 4 characters, or not ``[A-Z0-9]``) gets no id, so every id this
+    resolver writes parses with ``security_universe.security_id.parse_security_id``.
     """
 
     def __init__(self, active_lookup: ActiveContractLookup | None = None) -> None:
@@ -92,7 +103,10 @@ class FutureSecurityIdResolver:
             root = parsed.root
             short_name = future_short_name(parsed.root, parsed.month_code, parsed.year_token)
         else:
-            security_id, root, short_name = self._resolve_undated(security.symbol)
+            undated = self._resolve_undated(security.symbol)
+            if undated is None:
+                return security
+            security_id, root, short_name = undated
 
         return security.model_copy(
             update={
@@ -103,10 +117,12 @@ class FutureSecurityIdResolver:
             }
         )
 
-    def _resolve_undated(self, symbol: str) -> tuple[str, str, str]:
+    def _resolve_undated(self, symbol: str) -> tuple[str, str, str] | None:
         """Resolve a non-dated symbol to ``(security_id, root, short_name)``."""
         cleaned = symbol.replace(" ", "")
         root = cleaned.lstrip("/@").upper()
+        if not FUTURE_ROOT_RE.fullmatch(root):
+            return None
 
         # Only a leading "/" (active/front-month) consults the live lookup; "@" is continuous.
         if cleaned.startswith("/"):

@@ -54,7 +54,12 @@ from security_universe.resolvers._rules import (
     read_package_yaml,
     read_yaml_mapping,
 )
-from security_universe.resolvers.future import parse_future_symbol
+from security_universe.resolvers.future import (
+    FUTURE_MONTH_RE,
+    FUTURE_ROOT_RE,
+    FUTURE_YEAR_RE,
+    parse_future_symbol,
+)
 from security_universe.resolvers.occ import format_strike
 
 DEFAULT_RULE_FILE = "future_option_rules.yaml"
@@ -62,7 +67,10 @@ DEFAULT_RULE_FILE = "future_option_rules.yaml"
 # Head: "./<future-contract>" then the rest, whitespace-separated OR packed solid
 # (see module docstring). The {1,4} root cap mirrors future.FUTURE_RE and is what
 # makes the packed split unambiguous; \s* (not \s+) admits the packed form.
-_HEAD_RE = re.compile(r"^\./(?P<future>[A-Z0-9]{1,4}[FGHJKMNQUVXZ]\d{1,2})\s*(?P<rest>\S.*)$")
+_HEAD_RE = re.compile(
+    f"^\\./(?P<future>{FUTURE_ROOT_RE.pattern}{FUTURE_MONTH_RE.pattern}{FUTURE_YEAR_RE.pattern})"
+    r"\s*(?P<rest>\S.*)$"
+)
 # Trailing block: YYMMDD + C/P + strike — same shape as the platform's _FUT_OPT_TRAILING.
 _TAIL_RE = re.compile(r"(?P<yymmdd>\d{6})(?P<cp>[CP])(?P<strike>\d+(?:\.\d+)?)$")
 

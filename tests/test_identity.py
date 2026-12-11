@@ -70,8 +70,9 @@ def test_every_known_index_resolves_to_the_index_family_without_a_hint(
     assert security_id_for(ticker) == f"index:{ticker}"
 
 
-def test_equity_colliding_internals_resolve_as_equities() -> None:
-    for ticker in ("TRIN", "DVOL"):
+def test_tickers_outside_known_indexes_resolve_as_equities() -> None:
+    # TRIN/DVOL serve an equity on DXLink; MOVE is a listed stock.
+    for ticker in ("TRIN", "DVOL", "MOVE"):
         assert security_id_for(ticker) == f"equity:{ticker}"
 
 
@@ -98,6 +99,11 @@ class TestTtSymbolFor:
 
     def test_continuous_future_has_no_tt_symbol(self) -> None:
         assert tt_symbol_for("future:ES") is None
+
+    def test_strike_beyond_occs_eight_digits_returns_none(self) -> None:
+        # A valid option security_id whose strike (100,000) does not fit 8 digits of
+        # thousandths: no OCC spelling, so None rather than an exception.
+        assert tt_symbol_for("option:SPX:2026-07-06:call:100000") is None
 
     @pytest.mark.parametrize(
         "bad",

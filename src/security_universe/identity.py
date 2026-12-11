@@ -108,8 +108,9 @@ def tt_symbol_for(security_id: str) -> str | None:
 
     ``None`` for a ``future_option`` (its tastytrade symbol carries a CME series code the key
     does not hold: it is carried as ``Security.order_symbol``, from the chain), a continuous
-    future (no tastytrade spelling), or a string that is not a canonical ``security_id``. Wire
-    surfaces receive ``security_id``s and must never feed them to a symbol resolver.
+    future (no tastytrade spelling), an option whose strike does not fit OCC's 8 digits, or a
+    string that is not a canonical ``security_id``. Wire surfaces receive ``security_id``s and
+    must never feed them to a symbol resolver.
     """
     try:
         parsed = parse_security_id(security_id)
@@ -120,9 +121,12 @@ def tt_symbol_for(security_id: str) -> str | None:
         return parsed.root
     if family is SecurityIdFamily.OPTION:
         assert parsed.expiry and parsed.option_type and parsed.strike is not None
-        return build_occ_symbol(
-            parsed.root, parsed.expiry, parsed.option_type, parsed.strike
-        )
+        try:
+            return build_occ_symbol(
+                parsed.root, parsed.expiry, parsed.option_type, parsed.strike
+            )
+        except ValueError:  # the strike does not fit OCC's 8 digits
+            return None
     if family is SecurityIdFamily.FUTURE and parsed.series is not None:
         series = "" if parsed.series == ACTIVE_SERIES else parsed.series
         return f"/{parsed.root}{series}"

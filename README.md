@@ -77,7 +77,8 @@ parsed.root, parsed.strike_milli               # ("SPXW", 6800000)
 tt_symbol_for("option:SPXW:2026-11-20:call:6800")  # "SPXW  261120C06800000"
 ```
 
-Strikes are integers in thousandths of a dollar (`strike_milli`), never floats.
+Strikes are exact `Decimal`s, never floats; an option's strike is whole thousandths of a
+dollar (`strike_milli`), a futures option's can be finer.
 
 ## Documentation Handoff
 

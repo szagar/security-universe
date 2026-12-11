@@ -88,9 +88,13 @@ class TestDetectInstrumentType:
         """
         assert detect_instrument_type(ticker) is InstrumentType.INDEX
 
-    @pytest.mark.parametrize("ticker", ["TRIN", "DVOL"])
-    def test_equity_colliding_internals_stay_equity(self, ticker: str) -> None:
-        """The feed serves an equity under both tickers (probe 2026-08-01)."""
+    @pytest.mark.parametrize(
+        "ticker",
+        ["TRIN", "DVOL", "MOVE", "NQX", "MID", "VXN", "SOX", "TICK", "PCC", "S5TH"],
+    )
+    def test_tickers_outside_known_indexes_stay_equity(self, ticker: str) -> None:
+        """TRIN/DVOL: the feed serves an equity (probe 2026-08-01); MOVE: a listed stock;
+        the rest: no probe shows an index under the bare ticker."""
         assert detect_instrument_type(ticker) is InstrumentType.EQUITY
 
     def test_valid_hint_wins(self) -> None:

@@ -17,7 +17,9 @@ them; this module reads them back)::
 ``ROOT`` of an option is the OCC option root (``SPXW``, not the underlying ``SPX``); of a
 future option it is the futures product root (``ES``) and ``SERIES`` the dated contract
 (``U6``). ``STRIKE`` is written in dollars at its shortest exact form (``6800``, ``72.5``)
-and read as an integer number of thousandths, ``strike_milli``, never a float.
+and read as an exact ``Decimal``, never a float. An option's strike is whole thousandths
+(``strike_milli``, what OCC carries); a futures option's can be finer (``/6J``'s
+``0.006775``), so only the ``option`` family enforces thousandths.
 
 :func:`parse_security_id` is strict: it accepts only the canonical spelling, so
 ``render_security_id(parse_security_id(s)) == s`` for every ``s`` it accepts.
@@ -33,9 +35,12 @@ from decimal import Decimal
 from enum import StrEnum
 
 from security_universe.models import OptionType
+from security_universe.occ import OPTION_ROOT_RE, strike_to_milli
 from security_universe.resolvers.crypto import crypto_security_id
 from security_universe.resolvers.equity import equity_security_id
 from security_universe.resolvers.future import (
+    FUTURE_ROOT_RE,
+    FUTURE_SERIES_RE,
     future_active_security_id,
     future_continuous_security_id,
     future_security_id,
@@ -46,13 +51,11 @@ from security_universe.resolvers.occ import option_security_id
 
 ACTIVE_SERIES = "active"
 
-_TICKER_RE = re.compile(r"^[^\s:]+$")
-_OPTION_ROOT_RE = re.compile(r"^[A-Z][A-Z0-9]{0,5}$")
-_FUTURE_ROOT_RE = re.compile(r"^[A-Z0-9]+$")
-_DATED_SERIES_RE = re.compile(r"^(?P<month>[FGHJKMNQUVXZ])(?P<year>\d{1,2})$")
-_CRYPTO_RE = re.compile(r"^[A-Z0-9]+(?:-[A-Z0-9]+)?$")
-_EXPIRY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_STRIKE_RE = re.compile(r"^\d+(?:\.\d+)?$")
+# Matched with ``fullmatch``.
+_TICKER_RE = re.compile(r"[^\s:]+")
+_CRYPTO_RE = re.compile(r"[A-Z0-9]+(?:-[A-Z0-9]+)?")
+_EXPIRY_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_STRIKE_RE = re.compile(r"\d+(?:\.\d+)?")
 
 
 class SecurityIdFamily(StrEnum):
@@ -74,7 +77,8 @@ class ParsedSecurityId:
       OCC option root (option), or the ``BASE-QUOTE`` pair (crypto).
     * ``series`` — futures only: the dated contract (``M6``), ``active``, or ``None`` for a
       continuous series; future options: the dated contract (``U6``). ``None`` otherwise.
-    * ``expiry``, ``option_type``, ``strike_milli`` — options and future options only.
+    * ``expiry``, ``option_type``, ``strike`` — options and future options only. ``strike``
+      is exact; :attr:`strike_milli` is its value in whole thousandths.
     """
 
     family: SecurityIdFamily
@@ -82,14 +86,18 @@ class ParsedSecurityId:
     series: str | None = None
     expiry: date | None = None
     option_type: OptionType | None = None
-    strike_milli: int | None = None
+    strike: Decimal | None = None
 
     @property
-    def strike(self) -> Decimal | None:
-        """The strike in dollars, exact (``strike_milli / 1000``)."""
-        if self.strike_milli is None:
+    def strike_milli(self) -> int | None:
+        """The strike in whole thousandths of a dollar, or ``None`` without a strike.
+
+        Raises ``ValueError`` when the strike is finer than a thousandth — possible only
+        for a futures option (``future_option:6J:U5:2025-09-05:put:0.006775``).
+        """
+        if self.strike is None:
             return None
-        return Decimal(self.strike_milli) / Decimal(1000)
+        return strike_to_milli(self.strike)
 
     @property
     def is_option(self) -> bool:
@@ -161,14 +169,14 @@ def _expect(security_id: str, fields: list[str], count: int) -> None:
 
 
 def _match(security_id: str, pattern: re.Pattern[str], text: str, what: str) -> str:
-    if not pattern.match(text):
+    if not pattern.fullmatch(text):
         raise _fail(security_id, f"bad {what} {text!r}")
     return text
 
 
 def _parse_contract_tail(
     security_id: str, expiry_text: str, right_text: str, strike_text: str
-) -> tuple[date, OptionType, int]:
+) -> tuple[date, OptionType, Decimal]:
     _match(security_id, _EXPIRY_RE, expiry_text, "expiry")
     try:
         expiry = date.fromisoformat(expiry_text)
@@ -179,10 +187,7 @@ def _parse_contract_tail(
     except ValueError:
         raise _fail(security_id, f"bad right {right_text!r}") from None
     _match(security_id, _STRIKE_RE, strike_text, "strike")
-    milli = Decimal(strike_text) * 1000
-    if milli != milli.to_integral_value():
-        raise _fail(security_id, f"strike {strike_text!r} is finer than a thousandth")
-    return expiry, option_type, int(milli)
+    return expiry, option_type, Decimal(strike_text)
 
 
 _Parser = Callable[[str, list[str]], ParsedSecurityId]
@@ -210,38 +215,46 @@ def _parse_future(security_id: str, fields: list[str]) -> ParsedSecurityId:
         raise _fail(
             security_id, f"expected 1 or 2 parts after the family, got {len(fields)}"
         )
-    root = _match(security_id, _FUTURE_ROOT_RE, fields[0], "futures root")
+    root = _match(security_id, FUTURE_ROOT_RE, fields[0], "futures root")
     series = fields[1] if len(fields) == 2 else None
     if series is not None and series != ACTIVE_SERIES:
-        _match(security_id, _DATED_SERIES_RE, series, "series")
+        _match(security_id, FUTURE_SERIES_RE, series, "series")
     return ParsedSecurityId(SecurityIdFamily.FUTURE, root, series=series)
 
 
 def _parse_option(security_id: str, fields: list[str]) -> ParsedSecurityId:
     _expect(security_id, fields, 4)
-    root = _match(security_id, _OPTION_ROOT_RE, fields[0], "option root")
-    expiry, option_type, strike_milli = _parse_contract_tail(security_id, *fields[1:])
+    root = _match(security_id, OPTION_ROOT_RE, fields[0], "option root")
+    expiry, option_type, strike = _parse_contract_tail(security_id, *fields[1:])
+    try:
+        strike_to_milli(
+            strike
+        )  # an option's strike is whole thousandths (OCC's 8 digits)
+    except ValueError:
+        raise _fail(
+            security_id, f"option strike {strike} is not whole thousandths"
+        ) from None
     return ParsedSecurityId(
         SecurityIdFamily.OPTION,
         root,
         expiry=expiry,
         option_type=option_type,
-        strike_milli=strike_milli,
+        strike=strike,
     )
 
 
 def _parse_future_option(security_id: str, fields: list[str]) -> ParsedSecurityId:
     _expect(security_id, fields, 5)
-    root = _match(security_id, _FUTURE_ROOT_RE, fields[0], "futures root")
-    series = _match(security_id, _DATED_SERIES_RE, fields[1], "series")
-    expiry, option_type, strike_milli = _parse_contract_tail(security_id, *fields[2:])
+    root = _match(security_id, FUTURE_ROOT_RE, fields[0], "futures root")
+    series = _match(security_id, FUTURE_SERIES_RE, fields[1], "series")
+    expiry, option_type, strike = _parse_contract_tail(security_id, *fields[2:])
     return ParsedSecurityId(
         SecurityIdFamily.FUTURE_OPTION,
         root,
         series=series,
         expiry=expiry,
         option_type=option_type,
-        strike_milli=strike_milli,
+        strike=strike,
     )
 
 
