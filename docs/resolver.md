@@ -77,7 +77,8 @@ Display name:
 
 ## Parser Requirements
 
-The OCC parser must:
+The OCC parser (`security_universe.occ.parse_occ_symbol`, the one OCC parser;
+`security_universe.occ.build_occ_symbol` is the one renderer) must:
 
 - remove spaces and uppercase input
 - reject invalid OCC symbols
@@ -85,7 +86,9 @@ The OCC parser must:
   with a letter, so adjusted roots such as `AAPL1` are supported
 - parse expiry as `20YY-MM-DD`
 - parse `C` as call and `P` as put
-- parse strike as `Decimal(strike_digits) / Decimal("1000")`
+- parse the strike as an integer number of thousandths, `strike_milli`
+  (`ParsedOCCSymbol.strike` is `Decimal(strike_milli) / Decimal(1000)`); a
+  strike never passes through a float
 - normalize strike display by removing trailing zeroes and trailing decimal
   points
 
@@ -115,29 +118,28 @@ Rules may define:
 
 The resolver parses identity. Configuration enriches semantics.
 
-## Initial Index Rules
+## Index Option Rules
 
-```yaml
-SPX:
-  underlying: SPX
-  expiration_session: am
-  settlement_type: cash
+`index_option_rules.yaml` is the one table of index option roots: the OCC
+resolver enriches from it, and `security_universe.symbol_classes`
+(`index_option_roots`, `get_index_underlying`, `get_expiration_session`)
+reads it. Each entry also carries a `description`.
 
-SPXW:
-  underlying: SPX
-  expiration_session: pm
-  settlement_type: cash
+| Root | Underlying | Expiration session | Settlement |
+|---|---|---|---|
+| `SPX` | `SPX` | am | cash |
+| `SPXW` | `SPX` | pm | cash |
+| `XSP` | `XSP` | pm | cash |
+| `NDX` | `NDX` | am | cash |
+| `NDXP` | `NDX` | pm | cash |
+| `RUT` | `RUT` | am | cash |
+| `RUTW` | `RUT` | pm | cash |
+| `VIX` | `VIX` | am | cash |
+| `VIXW` | `VIX` | am | cash |
+| `DJX` | `DJX` | am | cash |
 
-NDX:
-  underlying: NDX
-  expiration_session: am
-  settlement_type: cash
-
-NDXP:
-  underlying: NDX
-  expiration_session: pm
-  settlement_type: cash
-```
+XSP's pm session and VIX/VIXW's am session (the Special Opening Quotation)
+were checked against cboe.com's product specifications on 2026-12-11.
 
 ## Initial Adjusted Option Rules
 

@@ -1,19 +1,74 @@
+# Index option roots, keyed by the OCC option root (not the underlying index).
+# The one table of index option roots: the OCC resolver enriches from it, and
+# security_universe.symbol_classes (index_option_roots, get_index_underlying,
+# get_expiration_session) reads it.
+#
+# Fields:
+#   underlying          the index the root's options settle on
+#   expiration_session  am | pm
+#   settlement_type     cash
+#   description         a human label
+#
+# Checked 2026-12-11 on cboe.com's product specifications: XSP settles on the
+# S&P 500's closing price (pm); VIX and VIXW both settle on the Special Opening
+# Quotation (am) — zts-massive's table had VIXW as pm.
+
 SPX:
   underlying: SPX
   expiration_session: am
   settlement_type: cash
+  description: S&P 500 Index - Monthly
 
 SPXW:
   underlying: SPX
   expiration_session: pm
   settlement_type: cash
+  description: S&P 500 Index - Weekly
+
+XSP:
+  underlying: XSP
+  expiration_session: pm
+  settlement_type: cash
+  description: Mini-SPX (1/10th)
 
 NDX:
   underlying: NDX
   expiration_session: am
   settlement_type: cash
+  description: Nasdaq-100 Index - Monthly
 
 NDXP:
   underlying: NDX
   expiration_session: pm
   settlement_type: cash
+  description: Nasdaq-100 Index - PM Settled
+
+RUT:
+  underlying: RUT
+  expiration_session: am
+  settlement_type: cash
+  description: Russell 2000 Index - Monthly
+
+RUTW:
+  underlying: RUT
+  expiration_session: pm
+  settlement_type: cash
+  description: Russell 2000 Index - Weekly
+
+VIX:
+  underlying: VIX
+  expiration_session: am
+  settlement_type: cash
+  description: Cboe Volatility Index
+
+VIXW:
+  underlying: VIX
+  expiration_session: am
+  settlement_type: cash
+  description: Cboe Volatility Index - Weekly
+
+DJX:
+  underlying: DJX
+  expiration_session: am
+  settlement_type: cash
+  description: Dow Jones Industrial Average (1/100th) - Monthly

@@ -1,6 +1,6 @@
 [project]
 name = "security-universe"
-version = "0.1.0"
+version = "0.2.0"
 description = "Security universe management for trading systems"
 readme = "README.md"
 authors = [

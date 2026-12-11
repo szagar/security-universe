@@ -139,6 +139,99 @@ class SecurityIdResolver(Protocol):
 
 Resolvers return a copied/enriched `Security` and must not mutate the input.
 
+## Symbol Identity
+
+Pure and offline. Carried in 0.2.0 from zts-massive `shared/symbol`
+(`identity`, `detection`, `constants`, `types`, `occ`, `products`).
+
+### `security_universe.security_id`
+
+```python
+class SecurityIdFamily(StrEnum):
+    EQUITY = "equity"; INDEX = "index"; FUTURE = "future"
+    OPTION = "option"; FUTURE_OPTION = "future_option"; CRYPTO = "crypto"
+
+@dataclass(frozen=True)
+class ParsedSecurityId:
+    family: SecurityIdFamily
+    root: str                       # ticker; futures root; OCC option root; BASE-QUOTE pair
+    series: str | None = None       # future: "M6" | "active" | None (continuous); future option: "U6"
+    expiry: date | None = None      # options and future options
+    option_type: OptionType | None = None
+    strike: Decimal | None = None   # dollars, exact; options and future options
+    strike_milli: int | None        # property: strike in whole thousandths; ValueError if finer
+    is_option: bool                 # property
+
+def parse_security_id(security_id: str) -> ParsedSecurityId: ...
+def render_security_id(parsed: ParsedSecurityId) -> str: ...
+```
+
+Forms: `equity:{TICKER}`, `index:{TICKER}`, `future:{ROOT}:{MONTH}{YEAR}`,
+`future:{ROOT}:active`, `future:{ROOT}` (continuous),
+`option:{ROOT}:{YYYY-MM-DD}:{call|put}:{STRIKE}`,
+`future_option:{ROOT}:{SERIES}:{YYYY-MM-DD}:{call|put}:{STRIKE}`,
+`crypto:{BASE}-{QUOTE}` (or `crypto:{BASE}`). `ROOT` of a future or future
+option is 1-4 characters and `SERIES` a month code plus a 1-2 digit year, the
+same fragments as `resolvers.future.FUTURE_RE`; an option `ROOT` is
+`occ.OPTION_ROOT_RE`. An `option` strike must be whole thousandths (what OCC
+carries); a `future_option` strike may be finer (`/6J`'s `0.006775`), so
+`strike_milli` raises for it. `parse_security_id` raises `ValueError` on an
+unknown family, a missing or malformed part, an option strike finer than a
+thousandth, or a non-canonical spelling: it accepts `s` only when
+`render_security_id(parse_security_id(s)) == s`. A CME series code in the
+series place (`future_option:ES:E3DJ:…`) is refused. Rendering goes through the
+resolvers' own `*_security_id` builders, so the resolvers and the grammar
+cannot drift.
+
+### `security_universe.occ`
+
+```python
+@dataclass(frozen=True)
+class ParsedOCCSymbol:
+    option_root: str
+    expiry: date
+    option_type: OptionType
+    strike_milli: int
+    strike: Decimal                 # property
+
+OPTION_ROOT_RE: re.Pattern[str]                                 # 1-6 chars, leading letter
+OCC_RE: re.Pattern[str]                                         # built on OPTION_ROOT_RE
+def parse_occ_symbol(symbol: str) -> ParsedOCCSymbol: ...      # padded or not; any case
+def build_occ_symbol(option_root: str, expiry: date,
+                     option_type: OptionType | str, strike: Decimal | int) -> str: ...
+def option_type_of(value: OptionType | str) -> OptionType: ...  # C/P/CALL/PUT
+def strike_to_milli(strike: Decimal | int) -> int: ...          # refuses floats
+```
+
+### `security_universe.detection`
+
+`InstrumentType` (tastytrade's `instrument-type` strings), `detect_instrument_type(symbol, hint=None)`,
+`looks_like_occ_option` (the `OCC_RE` shape), `is_equity`, `is_equity_option`,
+`is_future`, `is_future_option`, `is_cryptocurrency`, `is_index`,
+`is_futures_root`, `is_futures_contract`, `FUTURES_ROOT_PATTERN`. An index is
+`symbol_classes.is_index_symbol`: a `$`-prefixed spelling or a
+`symbol_classes.KNOWN_INDEXES` ticker.
+
+### `security_universe.identity`
+
+```python
+def resolve_security(tt_symbol: str, instrument_type: str | InstrumentType | None = None) -> Security: ...
+def security_id_for(tt_symbol: str, instrument_type: str | InstrumentType | None = None) -> str | None: ...
+def tt_symbol_for(security_id: str) -> str | None: ...           # None for future options, continuous futures, a strike beyond OCC's 8 digits, malformed ids
+def underlying_security_id(leg_security_id: str) -> str | None: ...
+def routing_key(security_id: str) -> str: ...                    # ValueError if not a security_id
+```
+
+### `security_universe.symbol_classes`
+
+`KNOWN_INDEXES` (only tickers zts-massive's DXLink path resolved as indexes on a
+measurement), `INDEX_PREFIX`, `is_index_symbol`, `FUTURES_PRODUCTS`,
+`IndexOptionRoot`, `index_option_roots()`, `is_index_option_root`,
+`get_index_underlying`, `get_expiration_session`, `is_index_option`,
+`is_known_index`, `is_known_futures_product`, `validate_product_symbol`,
+`validate_equity_symbol`. The index option roots come from
+`resolvers/data/index_option_rules.yaml`, the table the OCC resolver reads.
+
 ## UniverseStore
 
 ```python

@@ -16,22 +16,7 @@ from security_universe.resolvers import (
     load_default_option_rules,
     option_security_id,
     option_short_name,
-    parse_occ_symbol,
 )
-
-
-def test_parse_occ_symbol_normalizes_spaces_and_case() -> None:
-    parsed = parse_occ_symbol(" spxw 260619 c06100000 ")
-
-    assert parsed.option_root == "SPXW"
-    assert parsed.expiry == date(2026, 6, 19)
-    assert parsed.option_type == OptionType.CALL
-    assert parsed.strike == Decimal("6100")
-
-
-def test_parse_occ_symbol_rejects_invalid_symbol() -> None:
-    with pytest.raises(ValueError, match="Invalid OCC option symbol"):
-        parse_occ_symbol("SPX-2026-06-19-C-6100")
 
 
 @pytest.mark.parametrize(
@@ -65,6 +50,10 @@ def test_option_identity_and_short_name_helpers() -> None:
         ("SPXW260619C06100000", "SPX", ExpirationSession.PM),
         ("NDX260619P21000000", "NDX", ExpirationSession.AM),
         ("NDXP260619P21000000", "NDX", ExpirationSession.PM),
+        ("XSP260619P00600000", "XSP", ExpirationSession.PM),
+        ("RUTW260619P02500000", "RUT", ExpirationSession.PM),
+        # VIX weeklys settle on the Special Opening Quotation, like the monthlies.
+        ("VIXW260617C00020000", "VIX", ExpirationSession.AM),
     ],
 )
 def test_default_index_option_rules(symbol: str, underlying: str, session: ExpirationSession) -> None:

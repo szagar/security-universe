@@ -82,6 +82,13 @@ def test_bare_root_treated_as_continuous() -> None:
     assert out.short_name == "@ES"
 
 
+@pytest.mark.parametrize("symbol", ["/ABCDE", "@ABCDE", "/E-S", "/"])
+def test_root_outside_the_futures_grammar_gets_no_id(symbol: str) -> None:
+    # Every id the resolver writes must parse; a 5-char root would not (FUTURE_RE caps at 4).
+    security = Security(symbol=symbol, security_type=SecurityType.FUTURE)
+    assert FutureSecurityIdResolver().resolve(security) == security
+
+
 def test_active_future_with_lookup_resolves_to_dated_contract() -> None:
     class FakeLookup:
         def __init__(self) -> None:

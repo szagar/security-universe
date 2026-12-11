@@ -54,6 +54,32 @@ securities universe members restricted
 securities universe resolve --include sp500 --exclude restricted
 ```
 
+## Symbol identity (0.2.0)
+
+The pure symbol layer a trading platform needs at its broker edge, carried from
+zts-massive's `shared/symbol` (see [API Contract](docs/api.md#symbol-identity)):
+
+| Module | What it holds |
+|---|---|
+| `security_universe.security_id` | the `security_id` grammar: `parse_security_id`, `render_security_id`, `ParsedSecurityId`, `SecurityIdFamily` (also exported at the top level) |
+| `security_universe.occ` | the one OCC parser and renderer: `parse_occ_symbol`, `build_occ_symbol`, `ParsedOCCSymbol` |
+| `security_universe.detection` | tastytrade `InstrumentType` and `detect_instrument_type`, `is_futures_root`, `is_futures_contract`, … |
+| `security_universe.identity` | tastytrade symbol ↔ `security_id`: `resolve_security`, `security_id_for`, `tt_symbol_for`, `underlying_security_id`, `routing_key` |
+| `security_universe.symbol_classes` | `KNOWN_INDEXES`, `FUTURES_PRODUCTS`, the index option roots, `validate_equity_symbol`, `validate_product_symbol` |
+
+```python
+from security_universe import parse_security_id
+from security_universe.identity import security_id_for, tt_symbol_for
+
+security_id_for("SPXW  261120C06800000")      # "option:SPXW:2026-11-20:call:6800"
+parsed = parse_security_id("option:SPXW:2026-11-20:call:6800")
+parsed.root, parsed.strike_milli               # ("SPXW", 6800000)
+tt_symbol_for("option:SPXW:2026-11-20:call:6800")  # "SPXW  261120C06800000"
+```
+
+Strikes are exact `Decimal`s, never floats; an option's strike is whole thousandths of a
+dollar (`strike_milli`), a futures option's can be finer.
+
 ## Documentation Handoff
 
 The implementation handoff starts here:
